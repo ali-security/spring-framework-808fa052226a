@@ -16,6 +16,7 @@
 
 package org.springframework.util;
 
+import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.Locale;
@@ -783,6 +784,53 @@ class StringUtilsTests {
 	@Test
 	void collectionToDelimitedStringWithNullValuesShouldNotFail() {
 		assertThat(StringUtils.collectionToCommaDelimitedString(Collections.singletonList(null))).isEqualTo("null");
+	}
+
+	@Test
+	void uriDecode() {
+		assertThat(StringUtils.uriDecode("", StandardCharsets.UTF_8)).isEqualTo("");
+		assertThat(StringUtils.uriDecode("foobar", StandardCharsets.UTF_8)).isEqualTo("foobar");
+		assertThat(StringUtils.uriDecode("foo%20bar", StandardCharsets.UTF_8)).isEqualTo("foo bar");
+		assertThat(StringUtils.uriDecode("foo%2bbar", StandardCharsets.UTF_8)).isEqualTo("foo+bar");
+		assertThat(StringUtils.uriDecode("T%C5%8Dky%C5%8D", StandardCharsets.UTF_8)).isEqualTo("Tōkyō");
+		assertThat(StringUtils.uriDecode("/Z%C3%BCrich", StandardCharsets.UTF_8)).isEqualTo("/Zürich");
+		assertThat(StringUtils.uriDecode("Tōkyō", StandardCharsets.UTF_8)).isEqualTo("Tōkyō");
+		assertThat(StringUtils.uriDecode("%20’", StandardCharsets.UTF_8)).isEqualTo(" ’");
+		assertThat(StringUtils.uriDecode("śpřìńġ", StandardCharsets.UTF_8)).isEqualTo("śpřìńġ");
+		assertThat(StringUtils.uriDecode("%20śpřìńġ", StandardCharsets.UTF_8)).isEqualTo(" śpřìńġ");
+	}
+
+	@Test
+	void uriDecodeDoesNotTruncateCharactersAboveLatin1() {
+		// U+012E has 0x2E ('.') as its low byte: truncating it would forge a "../" path segment
+		assertThat(StringUtils.uriDecode("ĮĮ/secret%2etxt", StandardCharsets.UTF_8))
+				.isEqualTo("ĮĮ/secret.txt").doesNotContain("../");
+		// U+015C has 0x5C ('\') as its low byte: truncating it would forge a "..\" path segment
+		assertThat(StringUtils.uriDecode("..Ŝsecret%2etxt", StandardCharsets.UTF_8))
+				.isEqualTo("..Ŝsecret.txt").doesNotContain("..\\");
+		// U+0125 has 0x25 ('%') as its low byte: truncating it would forge an escape for a second decoding pass
+		assertThat(StringUtils.uriDecode("ĥ2eĥ2e/%41", StandardCharsets.UTF_8))
+				.isEqualTo("ĥ2eĥ2e/A").doesNotContain("%2e");
+	}
+
+	@Test
+	void uriDecodeInvalidSequence() {
+		assertThatIllegalArgumentException().isThrownBy(() -> StringUtils.uriDecode("foo%2", StandardCharsets.UTF_8));
+		assertThatIllegalArgumentException().isThrownBy(() -> StringUtils.uriDecode("foo%", StandardCharsets.UTF_8));
+		assertThatIllegalArgumentException().isThrownBy(() -> StringUtils.uriDecode("%", StandardCharsets.UTF_8));
+		assertThatIllegalArgumentException().isThrownBy(() -> StringUtils.uriDecode("%zz", StandardCharsets.UTF_8));
+		assertThatIllegalArgumentException().isThrownBy(() -> StringUtils.uriDecode("%41%", StandardCharsets.UTF_8));
+		assertThatIllegalArgumentException().isThrownBy(() -> StringUtils.uriDecode("foo", null));
+	}
+
+	@Test
+	void uriDecodeRejectsNonAsciiHexDigits() {
+		// Fullwidth digit two (U+FF12) and fullwidth small letter e (U+FF45) are hexadecimal digits
+		// for Character.digit(), which would turn "%２ｅ" into a '.' character
+		assertThatIllegalArgumentException().isThrownBy(() ->
+				StringUtils.uriDecode("%２ｅ%２ｅ/secret.txt", StandardCharsets.UTF_8));
+		assertThatIllegalArgumentException().isThrownBy(() ->
+				StringUtils.uriDecode("%2ｅ", StandardCharsets.UTF_8));
 	}
 
 }
